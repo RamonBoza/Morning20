@@ -8,21 +8,33 @@
 .top{flex-wrap:wrap}.top-actions{margin-left:auto}.figure.motion{max-width:290px}.gif-canvas{display:block;width:100%;height:auto;aspect-ratio:1}.style-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.style-card{display:flex;flex-direction:column;text-align:left;gap:4px;padding:8px;border:2px solid var(--line);border-radius:14px;background:#24332d;min-width:0}.style-card:hover{background:#32473b}.style-card[aria-pressed=true]{border-color:var(--accent);background:#304738}.style-card img{width:100%;aspect-ratio:1;object-fit:contain;display:block;border-radius:8px;background:#e8e9e3}.style-card strong{font-size:15px}.style-card span{font-size:12px;color:var(--muted)}.style-card .selected-style{color:var(--accent);font-weight:750}.style-grid+button{margin-top:14px}@media(max-width:760px){.figure.motion{max-width:245px}.style-card{padding:5px}.style-card strong{font-size:14px}.top-actions{gap:5px}.top-actions .btn{padding:8px;font-size:12px}}@media(prefers-reduced-motion:reduce){.style-card img{display:none}.style-card{min-height:84px}}
 
 .demo-layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(150px,1fr);align-items:center;gap:14px;margin:12px auto 15px}.demo-layout .figure{margin:0 auto;width:100%}.demo-layout .timer{width:min(100%,190px);height:auto;aspect-ratio:1;margin:0 auto}.demo-layout .time{font-size:clamp(39px,5vw,58px)}.demo-layout .time-label{font-size:10px;letter-spacing:1.3px}.demo-layout .figure.rest{min-height:130px}.motion-label{overflow-wrap:anywhere}@media(max-width:760px){.demo-layout{gap:9px;grid-template-columns:minmax(0,1.15fr) minmax(120px,1fr)}.demo-layout .figure.motion{max-width:245px}.demo-layout .timer{width:min(100%,150px)}.demo-layout .time{font-size:40px}.demo-layout .motion-controls{flex-wrap:wrap;justify-content:center}.demo-layout .motion-label{flex-basis:100%;text-align:center}.demo-layout .motion-btn{padding:3px 6px;font-size:11px}.demo-layout .figure.rest{min-height:100px}}@media(min-width:761px) and (max-width:900px){.demo-layout{grid-template-columns:1fr}.demo-layout .timer{width:150px}} 
-</style></head>
+#quickLevel{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:7px}
+#quickLevel .variant{margin:0;max-width:210px}
+#quickLevel button{width:44px;height:44px;font-size:23px;flex-shrink:0;color:var(--active)}
+#quickLevel button[hidden],#lastLevel[hidden]{display:none}
+#quickLevel button:disabled{opacity:.35}
+#lastLevel{background:none;border:none;color:var(--active);text-decoration:underline;padding:9px;font-size:13px}</style></head>
 <body><main class="shell">
 <header class="top"><div class="brand"><div class="sun" aria-hidden="true">☀</div>Morning 20</div><div class="top-actions"><button class="btn" id="levels">⚙ Niveles</button><button class="btn" id="styleBtn">Estilo</button><button class="btn" id="posterBtn">Guía</button></div></header>
 <section class="intro"><div><div class="eyebrow">Rutina matinal</div><h1>Tu momento de movimiento.</h1></div><div class="total">Tiempo restante<strong id="total">20:00</strong></div></section>
 <div class="progress" role="progressbar" aria-label="Progreso de la sesión" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div id="bar"></div></div><div class="milestones" id="milestones"></div>
 <div class="layout"><section class="panel trainer" aria-label="Entrenador"><div class="phase-line"><span class="status" id="status">MOVILIDAD</span><span class="counter" id="counter"></span></div>
-<div class="exercise"><h2 id="name">Hombros</h2><div class="variant" id="variant"> </div></div><div class="demo-layout"><div class="figure" id="figure" role="img"></div>
+<div class="exercise"><h2 id="name">Hombros</h2>
+<div id="quickLevel">
+ <button class="btn" id="levelDown" aria-label="Bajar nivel" hidden>−</button>
+ <div class="variant" id="variant" aria-live="polite"></div>
+ <button class="btn" id="levelUp" aria-label="Subir nivel" hidden>+</button>
+</div>
+<button id="lastLevel" hidden></button>
+</div><div class="demo-layout"><div class="figure" id="figure" role="img"></div>
 <div class="timer"><div class="ring" id="ring"></div><div><div class="time" id="time">00:30</div><div class="time-label" id="timerLabel">PREPARADO</div></div></div></div>
 <p class="instruction" id="instruction"></p><div class="controls"><button id="prev" class="square" aria-label="Anterior" title="Ejercicio anterior">‹</button><button id="play" class="primary">Empezar</button><button id="next" class="square" aria-label="Siguiente" title="Siguiente intervalo">›</button></div>
 <div class="utility"><button id="reset">↺ Reiniciar</button><button id="sound" aria-pressed="true">♪ Sonido activo</button><button id="screen">⛶ Pantalla</button></div>
 <div class="next"><div><small>A continuación</small><strong id="nextName"></strong></div><span class="badge" id="nextTime"></span></div></section>
 <aside class="panel right"><h2>Tu sesión</h2><p>20 minutos · 4 bloques · 2 vueltas de fuerza</p><div id="routine"></div></aside></div>
 <p class="footnote">Sin saltos, sin dolor y sin llegar al fallo. Ajusta la intensidad si estás fatigado. Las progresiones unilaterales de piernas dependen de tu tolerancia y valoración profesional.</p></main>
-<dialog class="modal" id="levelDialog"><div class="modal-head"><h2>Niveles de dificultad</h2><button class="close" aria-label="Cerrar" data-close="levelDialog">×</button></div><p>Elige tu nivel de cada ejercicio. La duración no cambia. Las animaciones de vídeo muestran el nivel base; los esquemas se adaptan a los niveles compatibles. Consulta la guía si la demostración indica «Nivel 1 · referencia».</p><div id="levelList"></div><button class="primary" data-close="levelDialog">Guardar y volver</button></dialog>
+<dialog class="modal" id="levelDialog"><div class="modal-head"><h2>Niveles de dificultad</h2><button class="close" aria-label="Cerrar" data-close="levelDialog">×</button></div><p>Elige tu nivel de cada ejercicio. La duración no cambia. La animación ilustrada se adapta al nivel elegido. Aquí puedes guardar tus preferencias. Con − y + puedes probar otro nivel durante la rutina. Al terminar el intervalo se guarda en este navegador el nivel usado. Si saltas el ejercicio, se conserva el anterior.</p><div id="levelList"></div><button class="primary" data-close="levelDialog">Guardar y volver</button></dialog>
 <dialog class="modal" id="styleDialog"><div class="modal-head"><h2>Estilo de animación</h2><button class="close" aria-label="Cerrar" data-close="styleDialog">×</button></div><p>Elige tu estilo preferido. Se aplicará a toda la rutina y se recordará en este navegador. En algunos ejercicios verás una versión ilustrada del estilo elegido.</p><div class="style-grid" id="styleList"></div><button class="primary" data-close="styleDialog">Volver a la rutina</button></dialog>
 <dialog class="modal" id="posterDialog"><div class="modal-head"><h2>Guía de la rutina</h2><button class="close" aria-label="Cerrar" data-close="posterDialog">×</button></div><p>Referencia visual de los ejercicios y los niveles.</p><img class="poster" src="rutina.png" alt="Guía de la rutina matinal de 20 minutos"></dialog>
 <div id="toast" class="toast hidden" role="status"></div>
-<script src="motion.js?v=4"></script><script src="gif-player.js?v=5"></script><script src="app.js?v=5"></script></body></html>
+<script src="motion.js?v=6"></script><script src="gif-player.js?v=5"></script><script src="app.js?v=7"></script></body></html>

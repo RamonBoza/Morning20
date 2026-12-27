@@ -40,11 +40,44 @@ for(let r=1;r<=2;r++)strength.forEach(k=>add(k,30,2,30,r));
 cool.forEach(([k,s])=>add(k,s,3));
 const totalDuration=plan.reduce((a,s)=>a+s.secs,0);
 const prefix=plan.map((_,i)=>plan.slice(0,i).reduce((a,s)=>a+s.secs,0));
-let levelChoices={knees:1,hug:1,cross:1,kick:1,push:1,squat:1,dead:1,bridge:1,ytw:1};
+const levelKeys=Object.keys(moves).filter(k=>moves[k].levels);
+function readLevels(key,fallback){
+ let values;
+ try{values=JSON.parse(localStorage.getItem(key))}catch{}
+ return Object.fromEntries(levelKeys.map(k=>{
+  const n=values?.[k];
+  return [k,Number.isInteger(n)&&n>=1&&n<=moves[k].levels.length?n:fallback];
+ }));
+}
+const preferences=readLevels('morning20-levels',1);
+const completedLevels=readLevels('morning20-completed',null);
+const levelChoices={...preferences};
 let sound=true,visualStyle='real';
 try{visualStyle=window.MorningGif.getStyle(localStorage.getItem('morning20-style')).id}catch{}
-try{levelChoices={...levelChoices,...JSON.parse(localStorage.getItem('morning20-levels')||'{}')};sound=localStorage.getItem('morning20-sound')!=='false'}catch{}
-for(const k in levelChoices){if(!moves[k]?.levels||!Number.isInteger(levelChoices[k])||levelChoices[k]<1||levelChoices[k]>moves[k].levels.length)levelChoices[k]=1}
+try{sound=localStorage.getItem('morning20-sound')!=='false'}catch{}
+function persistLevels(){
+ try{
+  localStorage.setItem('morning20-levels',JSON.stringify(preferences));
+  localStorage.setItem('morning20-completed',JSON.stringify(completedLevels));
+ }catch{toast('No se pudo guardar en este navegador. El cambio solo durará esta sesión.')}
+}
+function finishInterval({key,rest}){
+ if(rest||!moves[key].levels)return;
+ completedLevels[key]=preferences[key]=levelChoices[key];
+ persistLevels();
+}
+function changeLevel(delta){
+ const {key,rest}=plan[index];
+ if(finished||rest||!moves[key].levels)return;
+ if(running&&Date.now()>=endTime){tick();return}
+ const n=delta===0?completedLevels[key]:levelChoices[key]+delta;
+ if(!n||n<1||n>moves[key].levels.length)return;
+ levelChoices[key]=n;
+ renderStep();
+}
+$('levelDown').onclick=()=>changeLevel(-1);
+$('levelUp').onclick=()=>changeLevel(1);
+$('lastLevel').onclick=()=>changeLevel(0);
 let index=0,remaining=plan[0].secs*1000,running=false,started=false,finished=false,endTime=0,ticker=null,audio=null,wakeLock=null;
 let lastSecond=null;
 function fmt(s){s=Math.max(0,Math.ceil(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
@@ -65,7 +98,11 @@ function drawFigure(move,rest){
  if(rest||finished){el.textContent=finished?'✓':'Ⅱ';el.setAttribute('aria-label',finished?'Rutina terminada':'Descanso');el.setAttribute('role','img');return}
  el.removeAttribute('role');el.setAttribute('aria-label','Demostración de '+move.name);
  const key=plan[index].key;
- window.MorningGif.mount(el,key,visualStyle,levelChoices[key]||1,move.crop);
+ if(move.levels){
+  const level=levelChoices[key];
+  el.setAttribute('aria-label',move.name+' · '+move.levels[level-1]);
+  window.MorningMotion.mount(el,key,level,move.crop,visualStyle,'Nivel '+level+' · '+move.levels[level-1]);
+ }else window.MorningGif.mount(el,key,visualStyle,1,move.crop);
 }
 function renderStep(){
  const s=plan[index],m=moves[s.key],b=blocks[s.block];
@@ -73,6 +110,13 @@ function renderStep(){
  $('status').textContent=finished?'COMPLETADO':s.rest?'DESCANSO':b.name.toUpperCase();
  $('counter').textContent=finished?'20 minutos':s.round?'Vuelta '+s.round+' de 2':'Bloque '+(s.block+1)+' de 4';
  $('name').textContent=finished?'¡Rutina terminada!':nameOf(s);
+ const adjustable=!finished&&!s.rest&&!!m.levels;
+ const current=levelChoices[s.key],last=completedLevels[s.key];
+ $('levelDown').hidden=$('levelUp').hidden=!adjustable;
+ $('levelDown').disabled=current===1;
+ $('levelUp').disabled=current===m.levels?.length;
+ $('lastLevel').hidden=!adjustable||!last||last===current;
+ $('lastLevel').textContent=last?'Volver al último completado · Nivel '+last:'';
  $('variant').textContent=finished?'Buen trabajo.':s.rest?'Recupera el aliento':m.levels?'Nivel '+levelChoices[s.key]+' · '+m.levels[levelChoices[s.key]-1]:'';
  $('figure').style.width='';drawFigure(m,s.rest);
  $('instruction').textContent=finished?'Has completado el recorrido de la sesión. Puedes repetirla cuando quieras.':s.rest?'Relaja los músculos y prepárate para el siguiente ejercicio.':m.tip;
@@ -96,6 +140,7 @@ function tick(){
  let now=Date.now();
  if(now>=endTime){
   while(now>=endTime){
+   finishInterval(plan[index]);
    if(index===plan.length-1){complete();return}
    index++;endTime+=plan[index].secs*1000;
   }
@@ -110,12 +155,12 @@ function play(){
  if(running){tick();if(!finished){stop();renderTime()}return}
  started=true;running=true;endTime=Date.now()+remaining;lastSecond=null;cue(760,.18);requestWake();ticker=setInterval(tick,100);renderTime();
 }
-function jump(i){if(i<0||i>=plan.length)return;finished=false;index=i;remaining=plan[i].secs*1000;lastSecond=null;if(running){endTime=Date.now()+remaining;cue(760,.15)}renderStep()}
-function reset(){stop();started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;renderStep();window.scrollTo({top:0,behavior:'instant'})}
+function jump(i){if(i<0||i>=plan.length)return;Object.assign(levelChoices,preferences);finished=false;index=i;remaining=plan[i].secs*1000;lastSecond=null;if(running){endTime=Date.now()+remaining;cue(760,.15)}renderStep()}
+function reset(){stop();Object.assign(levelChoices,preferences);started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;renderStep();window.scrollTo({top:0,behavior:'instant'})}
 $('play').onclick=play;$('prev').onclick=()=>jump(finished?plan.length-1:index-1);$('next').onclick=()=>index<plan.length-1?jump(index+1):complete();$('reset').onclick=()=>{reset();toast('Rutina reiniciada · 20:00')};
 $('sound').onclick=()=>{sound=!sound;save('morning20-sound',String(sound));if(sound)cue();renderTime()};
 $('screen').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen()}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen()}else toast('Mantén abierta esta página durante la rutina.')}catch{toast('Pantalla completa no disponible en este dispositivo.')}};
-$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{levelChoices[el.dataset.key]=Number(el.value);save('morning20-levels',JSON.stringify(levelChoices));renderStep()});$('levelDialog').showModal()};
+$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{preferences[el.dataset.key]=levelChoices[el.dataset.key]=Number(el.value);persistLevels();renderStep()});$('levelDialog').showModal()};
 function renderStyles(){
  $('styleList').innerHTML=window.MorningGif.styles.map(s=>'<button class="style-card" data-style="'+s.id+'" aria-pressed="'+(s.id===visualStyle)+'"><img loading="lazy" src="'+window.MorningGif.source('shoulders',s.id)+'" alt=""><strong>'+s.name+'</strong><span>'+s.description+'</span>'+(s.id===visualStyle?'<span class="selected-style">✓ Seleccionado</span>':'')+'</button>').join('');
  $('styleBtn').title='Estilo actual: '+window.MorningGif.getStyle(visualStyle).name;

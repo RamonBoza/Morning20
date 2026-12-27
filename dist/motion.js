@@ -55,7 +55,23 @@ function pushup(a,elevated=false){
 function bridge(a,level,t){
  const sh=P(110,174),angle=.60*a,hip=P(110+70*Math.cos(angle),174-70*Math.sin(angle)),head=P(84,176),ank=P(254,184),k=P(215+6*a,132-3*a);
  let near=[hip,k,ank],far=[add(hip,0,-3),add(k,-6,-5),P(247,184)];
- if(level>=5&&level<=7){const sideSwitch=Math.floor(t*2)%2,amt=level===5?pulse(t*2):a;const raised=sideSwitch?near:far,raisedK=level===7?P(242,111):P(195,83),raisedA=level===7?P(277,98):P(224,111);raised[1]=mix(raised[1],raisedK,amt);raised[2]=mix(raised[2],raisedA,amt);}
+ if(level===4)far=[hip,P(201,129),P(218,184)];
+ if(level===5){
+  const raised=t<.5?near:far,amt=pulse(t*2);
+  raised[1]=mix(raised[1],add(hip,11,-48),amt);
+  raised[2]=mix(raised[2],add(hip,60,-38),amt);
+ }
+ if(level===6||level===7){
+  const d=level===7?P(48,-23):P(14,-48);
+  const knee=add(hip,...d);
+  near=[hip,knee,add(knee,...(level===7?d:P(46,8)))];
+ }
+ if(level===8){
+  const shoulder=P(107,126),pelvis=P(164+13*a,165-39*a);
+  const knee=add(pelvis,16,-47);
+  return side(P(84,118),shoulder,pelvis,[shoulder,P(132,137),P(112,114)],
+   [pelvis,knee,add(knee,48,8)],{props:[stool(58,137,67)],farLeg:[pelvis,P(225,126),P(227,184)],footDir:1});
+ }
  return side(head,sh,hip,[sh,P(140,184),P(170,184)],near,{farLeg:far,farArm:[P(109,171),P(135,180),P(165,180)],footDir:1,headSide:true});
 }
 function deadbug(t,level){
@@ -69,7 +85,7 @@ function deadbug(t,level){
   if(level!==3){const K=level===2?P(197,135):level===4?P(221,146):P(224,166);const A=level===2?P(223,184):level===4?P(246,167):P(267,level===7?174:162);leg[1]=mix(leg[1],K,a);leg[2]=mix(leg[2],A,a)}
   if(level===3||level===4||level>=6){arm[1]=mix(arm[1],P(78,150),a);arm[2]=mix(arm[2],P(49,169),a)}
  }
- return pose(head,sh,hip,arms,legs,{headSide:true,footDir:1});
+ return pose(head,sh,hip,arms,legs,{headSide:true,footDir:1,band:level===8});
 }
 function cat(a){
  // Fixed hands and knees; thoracic and lumbar curvature change in opposite directions.
@@ -92,10 +108,58 @@ function ytw(t){
  return front({arms:stages[index].map((arm,i)=>arm.map((pt,j)=>mix(pt,stages[(index+1)%3][i][j],k)))});
 }
 const periods={shoulders:3,cat:5,hips:4,ankles:3,knees:4,hug:4,cross:4,kick:4,push:4,squat:4,dead:7,bridge:7,ytw:8,calves:10,chest:10,breathe:7};
-function supported(key,level){
- return !({push:![1,3].includes(level),squat:level!==1,ytw:level!==1,dead:level===8,bridge:level===4||level===8}[key]);
+// Frontal projection makes hand spacing and lateral weight transfer visible.
+function press(a,level,t){
+ if(level===1||level===3)return pushup(a,level===3);
+ const archer=level===4, diamond=level===2;
+ const shift=archer?32*(pulse(t*2))*(t<.5?-1:1):0;
+ if(archer)a=pulse(t*2);
+ const sh=P(180+shift,120+42*a),hip=P(180+shift*.5,92+20*a);
+ const arms=[],legs=[];
+ for(const d of [-1,1]){
+  const start=add(sh,d*18,0),hand=P(180+d*(diamond?5:archer?55:19),184);
+  const elbow=add(start,d*(diamond?4+20*a:9+22*a),31-16*a);
+  if(level===6&&d<0)arms.push([start,add(start,-16,-23),hip]);
+  else if(level===5&&d<0)arms.push([start,P(132,127+26*a),P(113,153)]);
+  else arms.push([start,archer&&shift*d<0?mix(start,hand,.5):elbow,hand]);
+  legs.push([add(hip,d*8,0),P(180+d*16,70+10*a),P(180+d*24,47)]);
+ }
+ return pose(add(sh,0,-18),sh,hip,arms,legs,{front:true,props:level===5?[stool(94,157,36)]:[]});
 }
-function baseLevel(key,level){return supported(key,level)?level:1}
+function singleSquat(a,level){
+ if(level===1)return squat(a);
+ const split=level<=3,assisted=level===2||level===5;
+ const p=squat(a*(split?.98:level===4?.91:1.28));
+ const {hip,sh}=p;
+ const rear=add(hip,-4,-2);
+ p.legs[0]=split?[rear,P(145-5*a,145+31*a),P(111,182)]:
+  [rear,add(rear,40,-3-8*a),add(rear,76,-6-16*a)];
+ if(split){
+  p.legs[1][2]=P(204,184);
+  p.legs[1][1]=P(193+16*a,150);
+ }
+ if(level===4)p.props=[stool(124,155,53)];
+ if(assisted){
+  p.props=[wall(239)];
+  p.arms=[-3,1].map(d=>[add(sh,d,0),P(202+d,88+16*a),P(234,92+d)]);
+ }
+ return p;
+}
+function raises(t,level){
+ const phase=level===4?(Math.floor(t*3)+smooth(((t*3)%1-.72)/.28))/3:t;
+ const p=ytw(phase);
+ if(level===2){
+  p.sh=P(204,68);p.head=P(214,46);
+  p.arms=p.arms.map(arm=>arm.map(([x,y])=>P(x+24+(57-y)*.34,68+(y-57)*.8)));
+ }
+ if(level>=3){
+  // Overhead view of the prone position.
+  p.prone=true;
+  p.legs.forEach(leg=>{leg[2][0]=180+(leg[2][0]-180)*.48});
+  if(level===5)p.weights=true;
+ }
+ return p;
+}
 function getPose(key,level,t){
  const a=pulse(t);
  switch(key){
@@ -107,11 +171,11 @@ function getPose(key,level,t){
   case 'hug':return squat(a*(level===1?.55:level===3?1.07:1),true);
   case 'cross':return kneeMotion(t,level,'cross');
   case 'kick':return kneeMotion(t,level,'kick');
-  case 'push':return pushup(a,level===3);
-  case 'squat':return squat(a);
+  case 'push':return press(a,level,t);
+  case 'squat':return singleSquat(a,level);
   case 'dead':return deadbug(t,level);
-  case 'bridge':return bridge(level===1||level===3?hold(t):a,level,t);
-  case 'ytw':return ytw(t);
+  case 'bridge':return bridge(level===5?1:level===1||level===3?hold(t):a,level,t);
+  case 'ytw':return raises(t,level);
   case 'calves':return calf(t);
   case 'chest':return chest(t);
   case 'breathe':return front({arms:[[P(161,57),P(148,88),P(177,72)],[P(199,57),P(210,100),P(180,111)]],shirtScale:1+a*.09});
@@ -128,7 +192,10 @@ function draw(ctx,p,key,t,style="3d"){
  const unit=(a,b)=>{const d=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/d,(b[1]-a[1])/d]};
  const normal=(a,b)=>{const u=unit(a,b);return [-u[1],u[0]]};
  const plus=(p,n,s)=>add(p,n[0]*s,n[1]*s);
- const floorExercise=['push','dead','bridge','cat'].includes(key);
+ const floorExercise=!p.prone&&['push','dead','bridge','cat'].includes(key);
+ if(p.prone){
+  ctx.fillStyle='#bad6cd';ctx.beginPath();ctx.roundRect(122,3,116,204,12);ctx.fill();
+ }
  if(floorExercise){ctx.fillStyle='#b8cfc1';ctx.beginPath();ctx.roundRect(34,184,292,10,5);ctx.fill();ctx.fillStyle='#b0c5ba';ctx.fillRect(42,191,276,2)}
  const shadow=ctx.createRadialGradient(180,groundY,2,180,groundY,110);shadow.addColorStop(0,'rgba(40,70,65,.18)');shadow.addColorStop(1,'rgba(40,70,65,0)');ellipse(P(180,groundY+2),110,floorExercise?7:5,shadow);
  (p.props||[]).forEach(o=>{
@@ -187,6 +254,10 @@ function draw(ctx,p,key,t,style="3d"){
    line(plus(hip,n,-hw*.8),plus(hip,n,hw*.8),3,pants.dark);
    if(p.front)line(add(sh,-9,4),add(sh,9,4),1.2,'#83b5a9');if(anatomy&&core)capsule(mix(sh,hip,.43),mix(sh,hip,.82),7,6,muscle,.4);if(anatomy&&['push','chest'].includes(key))capsule(mix(sh,hip,.13),mix(sh,hip,.38),10,8,muscle,.4);
  }
+ if(p.band){
+  for(const arm of p.arms)line(P(14,150),arm[2],3,'#b85032');
+  ellipse(P(14,150),5,5,'#455761');
+ }
  leg(p.legs[0],0);arm(p.arms[0],0);
  torso();
  // Waist/seat bridges both thighs with no visible disconnected joints.
@@ -201,7 +272,13 @@ function draw(ctx,p,key,t,style="3d"){
  ctx.beginPath();ctx.moveTo(-10,-2);ctx.bezierCurveTo(-13,-16,11,-17,10,-3);ctx.lineTo(7,-7);ctx.quadraticCurveTo(-3,-8,-8,-5);ctx.closePath();ctx.fillStyle='#30413e';ctx.fill();
  if(p.front){ellipse(P(-3,-.4),.9,.9,'#5a4438');ellipse(P(3,-.4),.9,.9,'#5a4438');line(P(-2,6),P(2,6),.65,'#996b50')}
  else{ellipse(P(7,0),1.05,1,'#5a4438');ellipse(P(-5,1),2,3,'#d09a75')}
+ if(p.prone)ellipse(P(0,0),11,14,'#413932');
  ctx.restore();
+ if(p.weights)for(const arm of p.arms){
+  const hand=arm[2];
+  line(add(hand,-7,0),add(hand,7,0),4,'#334453');
+  for(const d of [-7,7])line(add(hand,d,-5),add(hand,d,5),5,'#bb5737');
+ }
  if(key==='breathe'){const a=pulse(t);ctx.strokeStyle='rgba(64,142,116,.45)';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(180,78,26+a*8,21+a*8,0,0,TAU);ctx.stroke()}
  // Show the movement direction if it is otherwise difficult to see.
  function arrow(a,b){line(a,b,2,'#c67b3a');const v=unit(a,b),n=normal(a,b);line(b,add(b,-v[0]*6+n[0]*3,-v[1]*6+n[1]*3),2,'#c67b3a');line(b,add(b,-v[0]*6-n[0]*3,-v[1]*6-n[1]*3),2,'#c67b3a')}
@@ -213,18 +290,18 @@ function mount(el,key,level,crop,style='3d',styleLabel=''){
  cancelAnimationFrame(raf);el.innerHTML='';
  const canvas=document.createElement('canvas');canvas.width=W*2;canvas.height=H*2;canvas.className='motion-canvas';canvas.setAttribute('aria-hidden','true');
  const controls=document.createElement('div');controls.className='motion-controls';
- const tag=document.createElement('span');tag.textContent=supported(key,level)?((key==='bridge'||key==='dead')&&level===1?'Colócate y mantén':'Demostración animada'):'Referencia: nivel 1';tag.className='motion-label';if(styleLabel)tag.textContent=styleLabel+(level>1&&!supported(key,level)?' · nivel 1':'');
+ const tag=document.createElement('span');tag.className='motion-label';tag.textContent=styleLabel||'Demostración animada';
  const btn=document.createElement('button');btn.type='button';btn.className='motion-btn';btn.textContent='Pausar';btn.setAttribute('aria-label','Pausar demostración');
  const speed=document.createElement('button');speed.type='button';speed.className='motion-btn';speed.textContent='1×';speed.setAttribute('aria-label','Cambiar velocidad de demostración');
  const photo=document.createElement('button');photo.type='button';photo.className='motion-btn';photo.textContent='Guía';photo.setAttribute('aria-label','Ver ilustración original');controls.append(tag,speed,btn,photo);el.append(canvas,controls);
  const ctx=canvas.getContext('2d');ctx.scale(2,2);let showPhoto=false;const ref=new Image();ref.src='rutina.png';
- let elapsed=0,last=null,isPaused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,rate=1,actual=baseLevel(key,level);
- const period=(key==='hug'&&level===4?6:periods[key]||4); const staticHold=(key==='bridge'||key==='dead')&&actual===1;
- function step(ts){if(last===null)last=ts;if(!isPaused)elapsed+=Math.min(ts-last,100)*rate;last=ts;const t=staticHold?Math.min(elapsed/1000/period,.5):(elapsed/1000/period)%1;if(showPhoto&&ref.complete&&ref.naturalWidth&&crop){ctx.fillStyle='#f9faf7';ctx.fillRect(0,0,W,H);const [x,y,w,h]=crop,scale=Math.min((W-32)/w,(H-24)/h);ctx.drawImage(ref,x,y,w,h,(W-w*scale)/2,(H-h*scale)/2,w*scale,h*scale)}else draw(ctx,getPose(key,actual,t),key,t,style);raf=requestAnimationFrame(step)}
+ let elapsed=0,last=null,isPaused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,rate=1,actual=level;
+ const period=((key==='hug'&&level===4)||(key==='cross'&&level===3)?6:key==='push'&&level===4?8:periods[key]||4); const staticHold=(key==='bridge'||key==='dead')&&actual===1;
+ function step(ts){if(last===null)last=ts;if(!isPaused)elapsed+=Math.min(ts-last,100)*rate;last=ts;const t=isPaused&&elapsed===0?(staticHold?.5:.25):staticHold?Math.min(elapsed/1000/period,.5):(elapsed/1000/period)%1;if(showPhoto&&ref.complete&&ref.naturalWidth&&crop){ctx.fillStyle='#f9faf7';ctx.fillRect(0,0,W,H);const [x,y,w,h]=crop,scale=Math.min((W-32)/w,(H-24)/h);ctx.drawImage(ref,x,y,w,h,(W-w*scale)/2,(H-h*scale)/2,w*scale,h*scale)}else draw(ctx,getPose(key,actual,t),key,t,style);raf=requestAnimationFrame(step)}
  btn.onclick=()=>{isPaused=!isPaused;btn.textContent=isPaused?'Animar':'Pausar';btn.setAttribute('aria-label',isPaused?'Reproducir demostración':'Pausar demostración')};
- speed.onclick=()=>{rate=rate===1?.5:1;speed.textContent=rate===1?'1×':'0,5×'};photo.onclick=()=>{showPhoto=!showPhoto;photo.textContent=showPhoto?'Animar':'Guía';photo.setAttribute('aria-label',showPhoto?'Volver a la animación':'Ver ilustración original');speed.disabled=showPhoto;btn.disabled=showPhoto;tag.textContent=showPhoto?'Ilustración original':styleLabel?styleLabel:supported(key,level)?((key==='bridge'||key==='dead')&&level===1?'Colócate y mantén':'Demostración animada'):'Referencia: nivel 1'};
+ speed.onclick=()=>{rate=rate===1?.5:1;speed.textContent=rate===1?'1×':'0,5×'};photo.onclick=()=>{showPhoto=!showPhoto;photo.textContent=showPhoto?'Animar':'Guía';photo.setAttribute('aria-label',showPhoto?'Volver a la animación':'Ver ilustración original');speed.disabled=showPhoto;btn.disabled=showPhoto;tag.textContent=showPhoto?'Guía general':styleLabel||'Demostración animada'};
  if(isPaused){btn.textContent='Animar';btn.setAttribute('aria-label','Reproducir demostración')}
  raf=requestAnimationFrame(step);
 }
-window.MorningMotion={mount,stop(){cancelAnimationFrame(raf)},supported};
+window.MorningMotion={mount,stop(){cancelAnimationFrame(raf)}};
 })();
