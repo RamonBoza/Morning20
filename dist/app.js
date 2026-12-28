@@ -1,10 +1,10 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const blocks=[
- {name:'Movilidad',color:'#9cc7ff',minutes:3},
- {name:'Activación',color:'#ffb16d',minutes:5},
- {name:'Calistenia',color:'#bfe68b',minutes:10},
- {name:'Vuelta a la calma',color:'#c6a9f2',minutes:2}
+ {name:'Movilidad',color:'#9b8afb',minutes:3},
+ {name:'Activación',color:'#f59e56',minutes:5},
+ {name:'Calistenia',color:'#b8f269',minutes:10},
+ {name:'Vuelta a la calma',color:'#4cc9b0',minutes:2}
 ];
 const moves={
  shoulders:{name:'Hombros',crop:[56,182,175,177],tip:'Haz círculos amplios y suaves con los hombros, en ambos sentidos.'},
@@ -52,6 +52,19 @@ function readLevels(key,fallback){
 const preferences=readLevels('morning20-levels',1);
 const completedLevels=readLevels('morning20-completed',null);
 const levelChoices={...preferences};
+let mode='normal',previewSeen=false;
+const sessionLevels={...preferences};
+const done=new Set();
+function setMode(next){
+ mode=next;
+ for(const k of levelKeys){
+  sessionLevels[k]=levelChoices[k]=mode==='easy'?1:Math.min(moves[k].levels.length,preferences[k]+Number(mode==='hard'));
+ }
+ $('modeName').textContent={easy:'Nivel inicial',normal:'Tu nivel actual',hard:'Un nivel más'}[mode];
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+ renderStep();
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(mode!==b.dataset.mode)setMode(b.dataset.mode)});
 let sound=true,visualStyle='real';
 try{visualStyle=window.MorningGif.getStyle(localStorage.getItem('morning20-style')).id}catch{}
 try{sound=localStorage.getItem('morning20-sound')!=='false'}catch{}
@@ -62,8 +75,10 @@ function persistLevels(){
  }catch{toast('No se pudo guardar en este navegador. El cambio solo durará esta sesión.')}
 }
 function finishInterval({key,rest}){
- if(rest||!moves[key].levels)return;
- completedLevels[key]=preferences[key]=levelChoices[key];
+ if(rest)return;
+ done.add(index);
+ if(!moves[key].levels)return;
+ completedLevels[key]=sessionLevels[key]=preferences[key]=levelChoices[key];
  persistLevels();
 }
 function changeLevel(delta){
@@ -89,8 +104,8 @@ function releaseWake(){wakeLock?.release().catch(()=>{});wakeLock=null}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.add('hidden'),2500)}
 function renderList(){
  $('milestones').innerHTML=blocks.map((b,i)=>'<div style="background:'+b.color+'" title="'+b.name+'"></div>').join('');
- $('routine').innerHTML=sessionGroups.map((rows,i)=>'<div class="group"><div class="group-title"><span class="dot" style="--c:'+blocks[i].color+'"></span>'+blocks[i].name+'<small>'+blocks[i].minutes+' min</small></div>'+rows.map((r,j)=>'<button class="row" data-start="'+r.start+'" data-end="'+r.end+'"><span class="number">'+(j+1)+'</span><span class="itemname">'+moves[r.key].name+(r.round?' · V'+r.round:'')+'</span><span class="dur">'+r.secs+' s'+(r.rest?' + '+r.rest:'')+'</span></button>').join('')+'</div>').join('');
- document.querySelectorAll('[data-start]').forEach(el=>el.onclick=()=>jump(Number(el.dataset.start)));
+ $('routine').innerHTML=sessionGroups.map((rows,i)=>'<div class="group"><div class="group-title"><span class="dot" style="--c:'+blocks[i].color+'"></span>'+blocks[i].name+'<small>'+blocks[i].minutes+' min</small></div>'+rows.map((r,j)=>'<button class="row" data-start="'+r.start+'" data-end="'+r.end+'"><span class="number">'+(j+1)+'</span><span class="itemname">'+moves[r.key].name+(r.round?' · V'+r.round:'')+'</span><span class="stars" data-stars="'+r.key+'"></span><span class="dur">'+r.secs+' s'+(r.rest?' + '+r.rest:'')+'</span></button>').join('')+'</div>').join('');
+ document.querySelectorAll('[data-start]').forEach(el=>el.onclick=()=>{jump(Number(el.dataset.start));if(window.matchMedia?.('(max-width:760px)').matches)trainer.scrollIntoView({block:'start'})});
 }
 function drawFigure(move,rest){
  const el=$('figure'); window.MorningMotion.stop();window.MorningGif.stop();
@@ -106,7 +121,17 @@ function drawFigure(move,rest){
 }
 function renderStep(){
  const s=plan[index],m=moves[s.key],b=blocks[s.block];
- document.documentElement.style.setProperty('--active',finished?'#bfe68b':s.rest?'#ffd18b':b.color);
+ document.documentElement.style.setProperty('--active',finished?'#b8f269':s.rest?'#ffd18b':b.color);
+ $('trainer').classList.toggle('resting',s.rest&&!finished);
+ $('trainer').classList.toggle('complete',finished);
+ $('thumb').hidden=finished||index!==0;
+ $('cover').hidden=previewSeen||started||finished||index!==0||visualStyle!=='real';
+ document.querySelectorAll('[data-stars]').forEach(el=>{
+  const k=el.dataset.stars,n=levelChoices[k];
+  if(!n){el.hidden=true;return}
+  el.innerHTML='★'.repeat(n)+'<span>'+'☆'.repeat(moves[k].levels.length-n)+'</span>';
+  el.setAttribute('aria-label','Nivel '+n+' de '+moves[k].levels.length);
+ });
  $('status').textContent=finished?'COMPLETADO':s.rest?'DESCANSO':b.name.toUpperCase();
  $('counter').textContent=finished?'20 minutos':s.round?'Vuelta '+s.round+' de 2':'Bloque '+(s.block+1)+' de 4';
  $('name').textContent=finished?'¡Rutina terminada!':nameOf(s);
@@ -119,7 +144,7 @@ function renderStep(){
  $('lastLevel').textContent=last?'Volver al último completado · Nivel '+last:'';
  $('variant').textContent=finished?'Buen trabajo.':s.rest?'Recupera el aliento':m.levels?'Nivel '+levelChoices[s.key]+' · '+m.levels[levelChoices[s.key]-1]:'';
  $('figure').style.width='';drawFigure(m,s.rest);
- $('instruction').textContent=finished?'Has completado el recorrido de la sesión. Puedes repetirla cuando quieras.':s.rest?'Relaja los músculos y prepárate para el siguiente ejercicio.':m.tip;
+ $('instruction').textContent=finished?done.size+' de '+plan.filter(p=>!p.rest).length+' intervalos de ejercicio completados. Puedes repetir la rutina.':s.rest?'Respira y prepárate para '+(moves[plan[index+1]?.key]?.name||'continuar')+'.':m.tip;
  const nx=plan[index+1];$('nextName').textContent=finished?'Sesión completada':nx?(nx.rest?'Descanso':moves[nx.key].name):'Fin de la sesión';
  $('nextTime').textContent=nx&&!finished?nx.secs+' s':'✓';
  document.querySelectorAll('.row').forEach(el=>{el.classList.toggle('active',!finished&&index>=+el.dataset.start&&index<=+el.dataset.end);el.classList.toggle('done',finished||index>+el.dataset.end)});
@@ -153,14 +178,14 @@ function tick(){
 function play(){
  if(finished){reset()}
  if(running){tick();if(!finished){stop();renderTime()}return}
- started=true;running=true;endTime=Date.now()+remaining;lastSecond=null;cue(760,.18);requestWake();ticker=setInterval(tick,100);renderTime();
+ $('cover').hidden=true;started=true;running=true;endTime=Date.now()+remaining;lastSecond=null;cue(760,.18);requestWake();ticker=setInterval(tick,100);renderTime();
 }
-function jump(i){if(i<0||i>=plan.length)return;Object.assign(levelChoices,preferences);finished=false;index=i;remaining=plan[i].secs*1000;lastSecond=null;if(running){endTime=Date.now()+remaining;cue(760,.15)}renderStep()}
-function reset(){stop();Object.assign(levelChoices,preferences);started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;renderStep();window.scrollTo({top:0,behavior:'instant'})}
+function jump(i){if(i<0||i>=plan.length)return;Object.assign(levelChoices,sessionLevels);finished=false;index=i;remaining=plan[i].secs*1000;lastSecond=null;if(running){endTime=Date.now()+remaining;cue(760,.15)}renderStep()}
+function reset(){stop();previewSeen=false;done.clear();Object.assign(levelChoices,preferences);started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;setMode('normal');window.scrollTo({top:0,behavior:'instant'})}
 $('play').onclick=play;$('prev').onclick=()=>jump(finished?plan.length-1:index-1);$('next').onclick=()=>index<plan.length-1?jump(index+1):complete();$('reset').onclick=()=>{reset();toast('Rutina reiniciada · 20:00')};
 $('sound').onclick=()=>{sound=!sound;save('morning20-sound',String(sound));if(sound)cue();renderTime()};
 $('screen').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen()}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen()}else toast('Mantén abierta esta página durante la rutina.')}catch{toast('Pantalla completa no disponible en este dispositivo.')}};
-$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{preferences[el.dataset.key]=levelChoices[el.dataset.key]=Number(el.value);persistLevels();renderStep()});$('levelDialog').showModal()};
+$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{sessionLevels[el.dataset.key]=preferences[el.dataset.key]=levelChoices[el.dataset.key]=Number(el.value);persistLevels();renderStep()});$('levelDialog').showModal()};
 function renderStyles(){
  $('styleList').innerHTML=window.MorningGif.styles.map(s=>'<button class="style-card" data-style="'+s.id+'" aria-pressed="'+(s.id===visualStyle)+'"><img loading="lazy" src="'+window.MorningGif.source('shoulders',s.id)+'" alt=""><strong>'+s.name+'</strong><span>'+s.description+'</span>'+(s.id===visualStyle?'<span class="selected-style">✓ Seleccionado</span>':'')+'</button>').join('');
  $('styleBtn').title='Estilo actual: '+window.MorningGif.getStyle(visualStyle).name;
@@ -175,3 +200,4 @@ document.querySelectorAll('[data-close]').forEach(el=>el.onclick=()=>$(el.datase
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();requestWake()}});
 
 renderList();renderStyles();renderStep();
+$('cover').onclick=()=>{previewSeen=true;$('cover').hidden=true};
