@@ -1,19 +1,128 @@
 /* Local GIF player with frame decoding, seeking and playback-rate controls. */
 (function(){
 'use strict';
-const styles=[
- {id:'real',name:'Realista',description:'Aspecto de vídeo deportivo',row:0,col:0},
- {id:'3d',name:'Personaje 3D',description:'Entrenador animado con volumen',row:0,col:1},
- {id:'2d',name:'Ilustración 2D',description:'Dibujo deportivo con líneas claras',row:1,col:0},
- {id:'anatomy',name:'Anatómico',description:'Zonas musculares destacadas',row:1,col:1}
-];
-const keys=['shoulders','cat','hips','ankles','knees','hug','cross','kick','push','squat','dead','bridge','ytw','calves','chest','breathe'];
-const available=new Set(['shoulders','ytw','ankles','bridge','breathe']);
+const styles=[{id:'2d',name:'Ilustración 2D',row:1,col:0}];
+const keys=['shoulders','cat','hips','ankles','knees','hug','cross','kick','stepjack','push','squat','dead','bridge','ytw','calves','chest','breathe'];
+// Each sheet contains two key poses per row, rendered at native resolution.
+function sheetFor(key,id){
+ if(key==='ankles')return [['real','3d'].includes(id)?'ankle':'ankle2',Number(['3d','anatomy'].includes(id)),1200];
+ if(key==='cat'&&id==='anatomy')return ['catcalf',0,2000];
+ if(key==='calves'&&id==='3d')return ['catcalf',1,2600];
+ if(key==='push'&&['3d','anatomy'].includes(id))return ['push',Number(id==='anatomy'),1250];
+ if(key==='hips'&&id!=='2d')return ['hips',['real','3d','anatomy'].indexOf(id),950];
+}
+async function loadSheet([file,row,delay],key){
+ const image=await readImage(file+'-hd');
+ const width=image.naturalWidth/2,height=image.naturalHeight/(file==='hips'?3:2);
+ const frames=[0,1].map(col=>({col,delay}));
+ if(key==='calves')frames[0].delay=850;
+ if(key==='hips'||key==='calves')frames.push(...frames.map(f=>({...f,flip:true})));
+ return {image,width,height,row,frames,duration:frames.reduce((n,f)=>n+f.delay,0)};
+}
+// Each level uses a sequence of poses in the selected style (one row per style).
+// A pose is either a column or [sheet, column] for sequences crossing sheets.
+function sequence(file,poses,tempo=1000,alternate=false){
+ const frames=poses.map((pose,i)=>{
+  const [name,col]=Array.isArray(pose)?pose:[file,pose];
+  return {name,col,delay:Array.isArray(tempo)?tempo[i]:tempo};
+ });
+ if(alternate)frames.push(...frames.map(f=>({...f,flip:true})));
+ return frames;
+}
+const variants={
+ knees:[
+  sequence('march',[0,1],850,true),
+  sequence('oblique',[0,3],800,true),
+  sequence('march',[2,3],900,true),
+  sequence('march',[2,3],[850,2200],true)
+ ],
+ hug:[
+  sequence('embrace',[0,1]),
+  sequence('embrace',[0,1,2,1],650),
+  sequence('embrace',[0,1,2,3,2,1],590),
+  sequence('embrace',[0,1,2,3,2,1],1100)
+ ],
+ cross:[
+  sequence('oblique',[0,1],800,true),
+  sequence('oblique',[0,1,2,1],520,true),
+  sequence('oblique',[0,1,2,1],950,true),
+  sequence('oblique',[0,1,2,1],[650,550,2100,550],true)
+ ],
+ kick:[
+  sequence('reach',[0,1],950,true),
+  null,
+  sequence('reach',[2,3],950,true),
+  sequence('reach',[2,3],[900,2200],true)
+ ],
+ stepjack:[
+  sequence('stepjack',[0,1],850,true),
+  sequence('stepjack',[0,1,2,1],450,true),
+  sequence('stepjack',[0,1,2,3,2,1],350,true),
+  sequence('stepjack',[0,1,2,3,2,1],230,true)
+ ],
+ push:[
+  null,
+  sequence('press',[0,1]),
+  sequence('press',[2,3]),
+  sequence('archer',[0,1],1150,true),
+  sequence('assisted',[0,1],1250,true),
+  sequence('archer',[2,3],1300,true)
+ ],
+ squat:[
+  null,
+  sequence('split',[0,1]),
+  sequence('split',[2,3]),
+  sequence('assisted',[2,3]),
+  sequence('pistol',[0,1]),
+  sequence('pistol',[2,3])
+ ],
+ dead:[
+  null,
+  sequence('deadshort',[0,1]),
+  sequence('deadshort',[0,2]),
+  sequence('deadshort',[0,3]),
+  ...[0,1,2].map(col=>sequence('deadshort',[0,['deadlong',col]],1250)),
+  sequence('weighted',[0,1,2,3],1250)
+ ],
+ bridge:[
+  null,null,null,
+  sequence('bridgelegs',[0,1]),
+  sequence('bridgelegs',[1,3],950),
+  sequence('bridgelegs',[2,3]),
+  sequence('bridgebench',[0,1]),
+  sequence('bridgebench',[2,3])
+ ],
+ ytw:[
+  null,
+  sequence('ytwbent',[0,1,2,3],1250),
+  sequence('ytwmat',[0,1,2,3],1300),
+  sequence('ytwmat',[0,1,2,3],[850,2700,2700,2700]),
+  sequence('ytwload',[0,1,2,3],1450)
+ ]
+};
+const images=new Map();
+function readImage(name){
+ if(!images.has(name)){
+  images.set(name,new Promise((resolve,reject)=>{
+   const image=new Image();
+   image.onload=()=>resolve(image);
+   image.onerror=()=>{images.delete(name);reject(new Error(name))};
+   image.src='animations/'+name+'.png';
+  }));
+  if(images.size>5)images.delete(images.keys().next().value);
+ }
+ return images.get(name);
+}
+async function loadVariant(spec,style){
+ const frames=await Promise.all(spec.map(async f=>({...f,image:await readImage(f.name)})));
+ return {atlas:true,row:2*style.row+style.col,frames,duration:frames.reduce((n,f)=>n+f.delay,0)};
+}
+
 const twoRows=new Set(['push']);
-const consecutiveStyles=new Set(['hug','dead','squat','kick','cross']);
+const consecutiveStyles=new Set(['dead','squat','kick']);
 const stackedStyles=new Set(['chest']);
-const croppedStyles=new Set(['cat','knees','calves']);
-const standalone2D=new Set(['cat','hips','knees','dead']);
+const croppedStyles=new Set(['cat','calves']);
+const standalone2D=new Set(['cat','hips','dead']);
 const getStyle=id=>styles.find(s=>s.id===id)||styles[0];
 function source(key,id){const style=getStyle(id).id;return 'animations/'+(key==='shoulders'?'shoulders-'+style:style==='2d'&&standalone2D.has(key)?key+'-2d':key)+'.gif'}
 function decode(buffer){
@@ -71,37 +180,76 @@ async function fetchGif(url){
 }
 let raf=0,generation=0;
 function stop(){generation++;cancelAnimationFrame(raf)}
-function mount(el,key,id,level,crop){
- stop();const token=generation;let style=getStyle(id);const standalone=style.id==='2d'&&standalone2D.has(key);
- if(!standalone&&!available.has(key)&&!consecutiveStyles.has(key)&&!stackedStyles.has(key)&&!(croppedStyles.has(key)&&(key==='knees'||key==='calves'&&style.id!=='3d'||key==='cat'&&['real','3d'].includes(style.id)))&&!(twoRows.has(key)&&['real','2d'].includes(style.id))){window.MorningMotion.mount(el,key,level,crop,style.id,style.name+' · animación ilustrada');return}
+function mount(el,key,id,level,crop,variant){
+ stop();const token=generation;const style=getStyle(id);id=style.id;const standalone=standalone2D.has(key);
+ const spec=variants[key]?.[level-1];
+ const sheet=spec?null:sheetFor(key,id);
+ const hold=level===1&&(key==='dead'||key==='bridge');
  el.innerHTML='';
  const canvas=document.createElement('canvas');canvas.width=352;canvas.height=352;canvas.className='gif-canvas';canvas.setAttribute('aria-hidden','true');
  const controls=document.createElement('div');controls.className='motion-controls gif-controls';
- const tag=document.createElement('span');tag.className='motion-label';const label=(key==='kick'||key==='knees'&&standalone)&&level===1?'Referencia libre · apoyo opcional':level>1?'Nivel 1 · referencia':(key==='dead'||key==='bridge')?'Colócate y mantén':style.name;tag.textContent='Cargando…';
+ const tag=document.createElement('span');tag.className='motion-label';const label=variant||style.name;tag.textContent='Cargando…';
  const speed=document.createElement('button');speed.type='button';speed.className='motion-btn';speed.textContent='1×';speed.setAttribute('aria-label','Cambiar velocidad de demostración');
  const btn=document.createElement('button');btn.type='button';btn.className='motion-btn';btn.textContent='Pausar';btn.setAttribute('aria-label','Pausar demostración');
  const guide=document.createElement('button');guide.type='button';guide.className='motion-btn';guide.textContent='Guía';guide.setAttribute('aria-label','Ver ilustración original');
  controls.append(tag,speed,btn,guide);el.append(canvas,controls);
  const ctx=canvas.getContext('2d');const off=document.createElement('canvas');const octx=off.getContext('2d');
- let rate=1,isPaused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,elapsed=0,last=null,lastFrame=-1,showGuide=false,gif=null;let poster=new Image();poster.src='rutina.png';
+ let rate=1,isPaused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,elapsed=0,last=null,lastFrame=-1,showGuide=false,gif=null;let poster=new Image();poster.src=key==='stepjack'?'animations/stepjack.png':'rutina.png';
  if(isPaused){btn.textContent='Animar';btn.setAttribute('aria-label','Reproducir demostración')}
  ctx.fillStyle='#f0f3ed';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#36544a';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText('Cargando demostración…',176,176);
- function drawGuide(){if(!poster.complete||!poster.naturalWidth)return;const [x,y,w,h]=crop,scale=Math.min(320/w,318/h);ctx.fillStyle='#f8f7f2';ctx.fillRect(0,0,352,352);ctx.drawImage(poster,x,y,w,h,(352-w*scale)/2,(352-h*scale)/2,w*scale,h*scale)}
+ function drawGuide(){ctx.save();ctx.scale(canvas.width/352,canvas.height/352);drawPoster();ctx.restore()}
+ function drawPoster(){if(!poster.complete||!poster.naturalWidth)return;const [x,y,w,h]=crop||[0,0,poster.naturalWidth,poster.naturalHeight],scale=Math.min(320/w,318/h);ctx.fillStyle='#f8f7f2';ctx.fillRect(0,0,352,352);ctx.drawImage(poster,x,y,w,h,(352-w*scale)/2,(352-h*scale)/2,w*scale,h*scale)}
  function step(ts){
   if(generation!==token)return;
   if(last===null)last=ts;if(!isPaused&&!showGuide)elapsed+=Math.min(ts-last,200)*rate;last=ts;
   if(showGuide){drawGuide()}else if(gif){
-   let at=(key==='dead'||key==='bridge')?Math.min(elapsed,gif.duration-1):elapsed%gif.duration,idx=0;while(idx<gif.frames.length-1&&at>=gif.frames[idx].delay){at-=gif.frames[idx].delay;idx++}
-   if(idx!==lastFrame){lastFrame=idx;octx.putImageData(new ImageData(gif.frames[idx].pixels,gif.width,gif.height),0,0);const split=!standalone&&key!=='shoulders'&&!consecutiveStyles.has(key)&&!stackedStyles.has(key)&&!croppedStyles.has(key),rowsOnly=twoRows.has(key);const w=gif.width/(split&&!rowsOnly?2:1),h=gif.height/(split?2:1);ctx.fillStyle='#f9faf7';ctx.fillRect(0,0,352,352);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';const scale=Math.min(352/w,352/h);ctx.save();if(gif.frames[idx].flip){ctx.translate(352,0);ctx.scale(-1,1)}ctx.drawImage(off,split&&!rowsOnly?style.col*w:0,split?style.row*h:0,w,h,(352-w*scale)/2,(352-h*scale)/2,w*scale,h*scale);ctx.restore()}
+   let at=hold?Math.min(elapsed,gif.duration-1):elapsed%gif.duration,idx=0;while(idx<gif.frames.length-1&&at>=gif.frames[idx].delay){at-=gif.frames[idx].delay;idx++}
+   if(idx!==lastFrame&&gif.atlas){
+    lastFrame=idx;
+    const f=gif.frames[idx],image=f.image;
+    const compact=f.name==='stepjack';
+    const size=compact?2:4;
+    const w=image.naturalWidth/size,h=image.naturalHeight/size;
+    const col=f.col%size,row=compact?Math.floor(f.col/size):gif.row;
+    ctx.save();
+    if(f.flip){ctx.translate(canvas.width,0);ctx.scale(-1,1)}
+    ctx.drawImage(image,col*w+1,row*h+1,w-2,h-2,0,0,canvas.width,canvas.height);
+    ctx.restore();
+   }else if(idx!==lastFrame&&gif.image){
+    lastFrame=idx;
+    const {width:w,height:h,image,row}=gif,f=gif.frames[idx];
+    ctx.save();
+    if(f.flip){ctx.translate(canvas.width,0);ctx.scale(-1,1)}
+    ctx.drawImage(image,f.col*w+2,row*h+2,w-4,h-4,0,0,canvas.width,canvas.height);
+    ctx.restore();
+   }else if(idx!==lastFrame){lastFrame=idx;octx.putImageData(new ImageData(gif.frames[idx].pixels,gif.width,gif.height),0,0);const split=!standalone&&key!=='shoulders'&&!consecutiveStyles.has(key)&&!stackedStyles.has(key)&&!croppedStyles.has(key),rowsOnly=twoRows.has(key);const w=gif.width/(split&&!rowsOnly?2:1),h=gif.height/(split?2:1);ctx.fillStyle='#f9faf7';ctx.fillRect(0,0,352,352);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';const scale=Math.min(352/w,352/h);ctx.save();if(gif.frames[idx].flip){ctx.translate(352,0);ctx.scale(-1,1)}ctx.drawImage(off,split&&!rowsOnly?style.col*w:0,split?style.row*h:0,w,h,(352-w*scale)/2,(352-h*scale)/2,w*scale,h*scale);ctx.restore()}
   }raf=requestAnimationFrame(step);
  }
  btn.onclick=()=>{isPaused=!isPaused;btn.textContent=isPaused?'Animar':'Pausar';btn.setAttribute('aria-label',isPaused?'Reproducir demostración':'Pausar demostración')};
  speed.onclick=()=>{rate=rate===1?.5:1;speed.textContent=rate===1?'1×':'0,5×'};
  guide.onclick=()=>{showGuide=!showGuide;lastFrame=-1;tag.textContent=showGuide?'Ilustración original':label;guide.textContent=showGuide?'Animar':'Guía';guide.setAttribute('aria-label',showGuide?'Volver a la animación':'Ver ilustración original');speed.disabled=showGuide;btn.disabled=showGuide};
- fetchGif(source(key,id)).then(result=>{if(generation!==token)return;gif=result;if(!standalone){if(key==='breathe'){gif={...gif,frames:gif.frames.map(f=>({...f,delay:f.delay*2})),duration:gif.duration*2}}if(key==='calves'){const sourceW=gif.width,real=style.id==='real',x=real||style.id==='2d'?0:215,W=real?263:style.id==='2d'?215:137,H=real?261:215;const frames=Array.from({length:4},(_,i)=>{const pixels=new Uint8ClampedArray(W*H*4);for(let y=0;y<H;y++){const f=real?i:y<86?i:i+4,sy=real?y:y<86?266+y:y-86;const start=(sy*sourceW+x)*4;pixels.set(gif.frames[f].pixels.subarray(start,start+W*4),y*W*4)}return{pixels,delay:i===3?2300:650}});gif={...gif,width:W,height:H,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}else if(key==='knees'){const spec={real:[300,[0,2,0]],'3d':[251,[7,5,7]],'2d':[251,[4,6,4]],anatomy:[202,[11,10,11]]}[style.id],W=gif.width,H=spec[0];const frames=spec[1].map((i,j)=>({pixels:gif.frames[i].pixels.slice(0,W*H*4),delay:j===1?650:400}));gif={...gif,width:W,height:H,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}else if(croppedStyles.has(key)){const W=gif.width,H=240,offset=style.id==='real'?0:1;const frames=Array.from({length:4},(_,i)=>{const src=gif.frames[2*i+offset],y=i<2?0:60;return{pixels:src.pixels.slice(y*W*4,(y+H)*W*4),delay:550}});gif={...gif,width:W,height:H,frames,duration:2200}}if(key==='bridge'){const frames=gif.frames.slice(0,6);gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}if(stackedStyles.has(key)){
+ const request=spec?loadVariant(spec,style):sheet?loadSheet(sheet,key):fetchGif(source(key,id));
+ request.then(result=>{if(generation!==token)return;gif=result;
+ if(spec){
+  canvas.width=canvas.height=Math.round(gif.frames[0].image.naturalWidth/(key==='stepjack'?2:4));
+  // Start on the distinguishing pose, including when reduced motion is enabled.
+  const peak=key==='stepjack'?Math.min(level,3):key==='hug'?[1,2,3,3][level-1]:key==='cross'&&level>1?2:1;
+  elapsed=gif.frames.slice(0,peak).reduce((total,f)=>total+f.delay,0);
+ }else if(sheet){
+  canvas.width=canvas.height=Math.round(gif.width);
+ }else if(!standalone){if(key==='breathe'){gif={...gif,frames:gif.frames.map(f=>({...f,delay:f.delay*2})),duration:gif.duration*2}}if(key==='calves'){const sourceW=gif.width,real=style.id==='real',x=real||style.id==='2d'?0:215,W=real?263:style.id==='2d'?215:137,H=real?261:215;const frames=Array.from({length:4},(_,i)=>{const pixels=new Uint8ClampedArray(W*H*4);for(let y=0;y<H;y++){const f=real?i:y<86?i:i+4,sy=real?y:y<86?266+y:y-86;const start=(sy*sourceW+x)*4;pixels.set(gif.frames[f].pixels.subarray(start,start+W*4),y*W*4)}return{pixels,delay:i===3?2300:650}});gif={...gif,width:W,height:H,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}else if(croppedStyles.has(key)){const W=gif.width,H=240,offset=style.id==='real'?0:1;const frames=Array.from({length:4},(_,i)=>{const src=gif.frames[2*i+offset],y=i<2?0:60;return{pixels:src.pixels.slice(y*W*4,(y+H)*W*4),delay:550}});gif={...gif,width:W,height:H,frames,duration:2200}}if(key==='bridge'){const frames=gif.frames.slice(0,6).map(f=>({...f,delay:480}));
+ if(!hold){
+  if(level===3)frames[5].delay=2200;
+  frames.push(...frames.slice(1,-1).reverse());
+ }gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}if(stackedStyles.has(key)){
  const W=gif.width,index=style.row*2+style.col,sourceOffsets=[[[0,0,263]],[[0,267,85],[4,0,174]],[[4,178,174],[8,0,84]],[[8,89,263]]],H=sourceOffsets[index].reduce((n,f)=>n+f[2],0);
  const frames=Array.from({length:4},(_,i)=>{const pixels=new Uint8ClampedArray(W*H*4);let y=0;for(const [base,offset,n] of sourceOffsets[index]){const rows=Math.min(n,H-y);pixels.set(gif.frames[base+i].pixels.subarray(offset*W*4,(offset+rows)*W*4),y*W*4);y+=rows}return{pixels,delay:650}});gif={...gif,width:W,height:H,frames,duration:2600};
- }if(consecutiveStyles.has(key)){const index=style.row*2+style.col;const frames=gif.frames.filter((_,i)=>i%4===index).map(f=>({...f,delay:650}));if(key==='cross')frames.push(frames[1]);gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}if(['kick','chest','calves','knees'].includes(key)){const frames=[...gif.frames,...gif.frames.map(f=>({...f,flip:true}))];gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}}off.width=gif.width;off.height=gif.height;tag.textContent=label;raf=requestAnimationFrame(step)}).catch(()=>{if(generation!==token)return;tag.textContent='Esquema de referencia';window.MorningMotion.mount(el,key,level,crop,style.id,style.name+' · esquema de reserva (error de carga)')});
+ }if(consecutiveStyles.has(key)){const index=style.row*2+style.col;const frames=gif.frames.filter((_,i)=>i%4===index).map(f=>({...f,delay:650}));gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}if(['kick','chest','calves'].includes(key)){const frames=[...gif.frames,...gif.frames.map(f=>({...f,flip:true}))];gif={...gif,frames,duration:frames.reduce((n,f)=>n+f.delay,0)}}}if(!sheet&&!spec){off.width=gif.width;off.height=gif.height;}tag.textContent=label;raf=requestAnimationFrame(step)}).catch(()=>{if(generation!==token)return;tag.textContent='No se pudo cargar la demostración';
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ speed.disabled=true;guide.disabled=true;
+ btn.disabled=false;btn.textContent='Reintentar';btn.setAttribute('aria-label','Reintentar carga');
+ btn.onclick=()=>mount(el,key,id,level,crop,variant);
+ });
 }
 window.MorningGif={styles,keys,source,getStyle,mount,stop,decode};
 })();

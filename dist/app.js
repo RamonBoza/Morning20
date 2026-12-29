@@ -15,6 +15,7 @@ const moves={
  hug:{name:'Sentadilla con abrazo',crop:[269,466,136,188],tip:'Cruza los brazos, baja con control y vuelve a ponerte de pie.',levels:['Parcial','Normal','Recorrido','Lenta']},
  cross:{name:'Rodilla al codo contrario',crop:[528,465,131,189],tip:'Eleva la rodilla hacia el codo contrario alternando lados, sin tirar del cuello.',levels:['Corto','Completo','Control','Pausa']},
  kick:{name:'Pie a mano contraria',crop:[789,465,130,190],tip:'Eleva el pie hacia la mano contraria, alterna lados y evita forzar la altura.',levels:['Apoyo','Libre','Amplitud','Equilibrio']},
+ stepjack:{name:'Jumping Jacks sin salto',tip:'Da un paso lateral mientras abres los brazos. Vuelve al centro y alterna de lado sin saltar.',levels:['Apertura corta','Hasta los hombros','Brazos arriba','Ritmo rápido']},
  push:{name:'Flexiones',crop:[210,770,344,77],tip:'Cuerpo alineado, baja de forma controlada y empuja sin llegar al fallo.',levels:['Convencional','Diamante','Pies elevados','Archer','Un brazo asistida','Un brazo']},
  squat:{name:'Sentadillas',crop:[213,854,346,94],tip:'Mantén una postura estable y baja solo hasta donde puedas controlar el movimiento.',levels:['Libre','Split asistida','Split squat','Una pierna a silla','Pistol asistida','Pistol']},
  dead:{name:'Dead bug',crop:[261,955,248,83],tip:'Boca arriba: abdomen activo y zona lumbar estable; respira con calma.',levels:['Estático','Toque talón','Solo brazos','Palanca corta','Extensión pierna','Completo','Palanca larga','Resistencia']},
@@ -25,7 +26,7 @@ const moves={
  breathe:{name:'Respiración',crop:[866,1308,141,146],tip:'Respira de forma tranquila y natural mientras relajas los hombros.'}
 };
 const mobility=[['shoulders',30],['cat',45],['hips',45],['ankles',60]];
-const activation=['knees','hug','cross','kick','knees'];
+const activation=['knees','hug','cross','kick','stepjack'];
 const strength=['push','squat','dead','bridge','ytw'];
 const cool=[['calves',40],['chest',40],['breathe',40]];
 let plan=[];let sessionGroups=[[],[],[],[]];
@@ -52,7 +53,7 @@ function readLevels(key,fallback){
 const preferences=readLevels('morning20-levels',1);
 const completedLevels=readLevels('morning20-completed',null);
 const levelChoices={...preferences};
-let mode='normal',previewSeen=false;
+let mode='normal';
 const sessionLevels={...preferences};
 const done=new Set();
 function setMode(next){
@@ -65,8 +66,8 @@ function setMode(next){
  renderStep();
 }
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(mode!==b.dataset.mode)setMode(b.dataset.mode)});
-let sound=true,visualStyle='real';
-try{visualStyle=window.MorningGif.getStyle(localStorage.getItem('morning20-style')).id}catch{}
+let sound=true;
+const visualStyle='2d';
 try{sound=localStorage.getItem('morning20-sound')!=='false'}catch{}
 function persistLevels(){
  try{
@@ -102,13 +103,46 @@ function cue(freq=620,duration=.13){if(!sound)return;try{audio??=new (window.Aud
 async function requestWake(){try{if('wakeLock'in navigator&&!wakeLock&&running){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>wakeLock=null)}}catch{}}
 function releaseWake(){wakeLock?.release().catch(()=>{});wakeLock=null}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.add('hidden'),2500)}
+function syncStars(){
+ document.querySelectorAll('[data-stars]').forEach(group=>{
+  const n=levelChoices[group.dataset.stars];
+  for(const button of group.children){
+   const value=Number(button.dataset.level);
+   button.textContent=value<=n?'★':'☆';
+   button.setAttribute('aria-pressed',String(value===n));
+  }
+ });
+}
+function chooseLevel(key,n){
+ if(!moves[key]?.levels?.[n-1])return;
+ sessionLevels[key]=preferences[key]=levelChoices[key]=n;
+ persistLevels();
+ if(plan[index].key===key&&!plan[index].rest&&!finished)renderStep();
+ else syncStars();
+}
+function sessionRow(r,j){
+ const move=moves[r.key],round=r.round?' · V'+r.round:'';
+ const stars=move.levels?'<div class="stars" role="group" aria-label="'+move.name+round+'" data-stars="'+r.key+'">'+
+  move.levels.map((name,i)=>'<button type="button" data-level="'+(i+1)+'" title="'+(i+1)+' · '+name+'" aria-label="'+move.name+', nivel '+(i+1)+', '+name+'"></button>').join('')+'</div>':'';
+ return '<div class="row" data-start="'+r.start+'" data-end="'+r.end+'">'+
+  '<button class="jump"><span class="number">'+(j+1)+'</span><span class="itemname">'+move.name+round+'</span></button>'+
+  '<span class="dur">'+r.secs+' s'+(r.rest?' + '+r.rest:'')+'</span>'+stars+'</div>';
+}
 function renderList(){
  $('milestones').innerHTML=blocks.map((b,i)=>'<div style="background:'+b.color+'" title="'+b.name+'"></div>').join('');
- $('routine').innerHTML=sessionGroups.map((rows,i)=>'<div class="group"><div class="group-title"><span class="dot" style="--c:'+blocks[i].color+'"></span>'+blocks[i].name+'<small>'+blocks[i].minutes+' min</small></div>'+rows.map((r,j)=>'<button class="row" data-start="'+r.start+'" data-end="'+r.end+'"><span class="number">'+(j+1)+'</span><span class="itemname">'+moves[r.key].name+(r.round?' · V'+r.round:'')+'</span><span class="stars" data-stars="'+r.key+'"></span><span class="dur">'+r.secs+' s'+(r.rest?' + '+r.rest:'')+'</span></button>').join('')+'</div>').join('');
- document.querySelectorAll('[data-start]').forEach(el=>el.onclick=()=>{jump(Number(el.dataset.start));if(window.matchMedia?.('(max-width:760px)').matches)trainer.scrollIntoView({block:'start'})});
+ $('routine').innerHTML=sessionGroups.map((rows,i)=>'<div class="group"><div class="group-title"><span class="dot" style="--c:'+blocks[i].color+'"></span>'+blocks[i].name+'<small>'+blocks[i].minutes+' min</small></div>'+rows.map(sessionRow).join('')+'</div>').join('');
+ document.querySelectorAll('[data-start]').forEach(row=>{
+  row.querySelector('.jump').onclick=()=>{
+   jump(Number(row.dataset.start));
+   if(window.matchMedia?.('(max-width:760px)').matches)$('trainer').scrollIntoView({block:'start'});
+  };
+ });
+ document.querySelectorAll('[data-stars]').forEach(group=>{
+  for(const button of group.children)button.onclick=()=>chooseLevel(group.dataset.stars,Number(button.dataset.level));
+ });
 }
 function drawFigure(move,rest){
- const el=$('figure'); window.MorningMotion.stop();window.MorningGif.stop();
+ const el=$('figure'); window.MorningGif.stop();
  el.classList.toggle('rest',rest||finished);el.classList.toggle('motion',!rest&&!finished);
  if(rest||finished){el.textContent=finished?'✓':'Ⅱ';el.setAttribute('aria-label',finished?'Rutina terminada':'Descanso');el.setAttribute('role','img');return}
  el.removeAttribute('role');el.setAttribute('aria-label','Demostración de '+move.name);
@@ -116,7 +150,8 @@ function drawFigure(move,rest){
  if(move.levels){
   const level=levelChoices[key];
   el.setAttribute('aria-label',move.name+' · '+move.levels[level-1]);
-  window.MorningMotion.mount(el,key,level,move.crop,visualStyle,'Nivel '+level+' · '+move.levels[level-1]);
+  const label='Nivel '+level+' · '+move.levels[level-1];
+  window.MorningGif.mount(el,key,visualStyle,level,move.crop,label);
  }else window.MorningGif.mount(el,key,visualStyle,1,move.crop);
 }
 function renderStep(){
@@ -125,13 +160,7 @@ function renderStep(){
  $('trainer').classList.toggle('resting',s.rest&&!finished);
  $('trainer').classList.toggle('complete',finished);
  $('thumb').hidden=finished||index!==0;
- $('cover').hidden=previewSeen||started||finished||index!==0||visualStyle!=='real';
- document.querySelectorAll('[data-stars]').forEach(el=>{
-  const k=el.dataset.stars,n=levelChoices[k];
-  if(!n){el.hidden=true;return}
-  el.innerHTML='★'.repeat(n)+'<span>'+'☆'.repeat(moves[k].levels.length-n)+'</span>';
-  el.setAttribute('aria-label','Nivel '+n+' de '+moves[k].levels.length);
- });
+ syncStars();
  $('status').textContent=finished?'COMPLETADO':s.rest?'DESCANSO':b.name.toUpperCase();
  $('counter').textContent=finished?'20 minutos':s.round?'Vuelta '+s.round+' de 2':'Bloque '+(s.block+1)+' de 4';
  $('name').textContent=finished?'¡Rutina terminada!':nameOf(s);
@@ -178,26 +207,16 @@ function tick(){
 function play(){
  if(finished){reset()}
  if(running){tick();if(!finished){stop();renderTime()}return}
- $('cover').hidden=true;started=true;running=true;endTime=Date.now()+remaining;lastSecond=null;cue(760,.18);requestWake();ticker=setInterval(tick,100);renderTime();
+ started=true;running=true;endTime=Date.now()+remaining;lastSecond=null;cue(760,.18);requestWake();ticker=setInterval(tick,100);renderTime();
 }
 function jump(i){if(i<0||i>=plan.length)return;Object.assign(levelChoices,sessionLevels);finished=false;index=i;remaining=plan[i].secs*1000;lastSecond=null;if(running){endTime=Date.now()+remaining;cue(760,.15)}renderStep()}
-function reset(){stop();previewSeen=false;done.clear();Object.assign(levelChoices,preferences);started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;setMode('normal');window.scrollTo({top:0,behavior:'instant'})}
+function reset(){stop();done.clear();Object.assign(levelChoices,preferences);started=false;finished=false;index=0;remaining=plan[0].secs*1000;endTime=0;lastSecond=null;setMode('normal');window.scrollTo({top:0,behavior:'instant'})}
 $('play').onclick=play;$('prev').onclick=()=>jump(finished?plan.length-1:index-1);$('next').onclick=()=>index<plan.length-1?jump(index+1):complete();$('reset').onclick=()=>{reset();toast('Rutina reiniciada · 20:00')};
 $('sound').onclick=()=>{sound=!sound;save('morning20-sound',String(sound));if(sound)cue();renderTime()};
 $('screen').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen()}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen()}else toast('Mantén abierta esta página durante la rutina.')}catch{toast('Pantalla completa no disponible en este dispositivo.')}};
-$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{sessionLevels[el.dataset.key]=preferences[el.dataset.key]=levelChoices[el.dataset.key]=Number(el.value);persistLevels();renderStep()});$('levelDialog').showModal()};
-function renderStyles(){
- $('styleList').innerHTML=window.MorningGif.styles.map(s=>'<button class="style-card" data-style="'+s.id+'" aria-pressed="'+(s.id===visualStyle)+'"><img loading="lazy" src="'+window.MorningGif.source('shoulders',s.id)+'" alt=""><strong>'+s.name+'</strong><span>'+s.description+'</span>'+(s.id===visualStyle?'<span class="selected-style">✓ Seleccionado</span>':'')+'</button>').join('');
- $('styleBtn').title='Estilo actual: '+window.MorningGif.getStyle(visualStyle).name;
- document.querySelectorAll('[data-style]').forEach(el=>el.onclick=()=>{
-  visualStyle=el.dataset.style;save('morning20-style',visualStyle);
-  renderStyles();renderStep();$('styleDialog').close();toast('Estilo: '+window.MorningGif.getStyle(visualStyle).name)
- });
-}
-$('styleBtn').onclick=()=>{if(running)play();renderStyles();$('styleDialog').showModal()};
+$('levels').onclick=()=>{if(running)play();$('levelList').innerHTML=Object.keys(levelChoices).map(k=>'<div class="level-row"><label for="lv-'+k+'">'+moves[k].name+'</label><select id="lv-'+k+'" data-key="'+k+'">'+moves[k].levels.map((v,i)=>'<option value="'+(i+1)+'" '+(levelChoices[k]===i+1?'selected':'')+'>'+(i+1)+' · '+v+'</option>').join('')+'</select></div>').join('');document.querySelectorAll('[data-key]').forEach(el=>el.onchange=()=>{chooseLevel(el.dataset.key,Number(el.value))});$('levelDialog').showModal()};
 $('posterBtn').onclick=()=>{if(running)play();$('posterDialog').showModal()};
 document.querySelectorAll('[data-close]').forEach(el=>el.onclick=()=>$(el.dataset.close).close());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();requestWake()}});
 
-renderList();renderStyles();renderStep();
-$('cover').onclick=()=>{previewSeen=true;$('cover').hidden=true};
+renderList();renderStep();

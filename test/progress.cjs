@@ -15,7 +15,7 @@ function openApp(){
  };
  const renderer={mount:noop,stop:noop,styles:[],getStyle:()=>({id:'real'})};
  const env=vm.createContext({
-  document,window:{MorningMotion:renderer,MorningGif:renderer,scrollTo:noop},
+  document,window:{MorningGif:{...renderer,mount:(el,key,style,level)=>{el.demo=[key,level,'gif']}},scrollTo:noop},
   navigator:{},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
   Date:{now:()=>now},setInterval:noop,clearInterval:noop,setTimeout:noop,clearTimeout:noop
  });
@@ -24,6 +24,11 @@ function openApp(){
 }
 const go="jump(plan.findIndex(s=>s.key==='push'))";
 let run=openApp();
+assert.equal(run('totalDuration'),1200);
+assert.equal(run('activation.join()'),'knees,hug,cross,kick,stepjack');
+assert.equal(run('plan[12].secs'),40);
+assert.equal(run('plan[13].secs'),20);
+assert.equal(run('moves.stepjack.levels.length'),4);
 assert.equal(run('levelChoices.dead'),1);
 assert(run("$('levelUp').hidden"));
 run(go);
@@ -70,3 +75,49 @@ assert.equal(openApp()('levelChoices.push'),6);
 run("reset()");
 assert.equal(run("done.size"),0);
 console.log('Session modes, limits and completed intervals passed');
+run=openApp();
+run(`
+ const groups=['hug','push','push'].map(k=>({
+  dataset:{stars:k},
+  children:moves[k].levels.map((_,i)=>({
+   dataset:{level:i+1},setAttribute(name,value){this[name]=value}
+  }))
+ }));
+ document.querySelectorAll=selector=>selector==='[data-stars]'?groups:[];
+ renderList();
+ groups[0].children[2].onclick();
+`);
+assert.equal(run('index'),0);
+assert.equal(run('levelChoices.hug'),3);
+assert.equal(openApp()('levelChoices.hug'),3);
+run("jump(plan.findIndex(s=>s.key==='hug'))");
+assert.equal(run('levelChoices.hug'),3);
+run("groups[2].children[2].onclick()");
+run(go);
+run("changeLevel(1)");
+assert(run("groups.slice(1).every(g=>g.children[3]['aria-pressed']==='true'&&g.children[3].textContent==='★')"));
+run("changeLevel(-1)");
+assert(run("groups.slice(1).every(g=>g.children[2]['aria-pressed']==='true'&&g.children[3].textContent==='☆')"));
+console.log('Star selection, persistence and both rounds passed');
+run("jump(plan.findIndex(s=>s.key==='hug'));groups[0].children[1].onclick()");
+assert.equal(run("$('figure').demo.join()"),'hug,2,gif');
+run("groups[0].children[2].onclick()");
+assert.equal(run("$('figure').demo.join()"),'hug,3,gif');
+run("$('levelUp').onclick()");
+assert.equal(run("$('figure').demo.join()"),'hug,4,gif');
+run("$('levelDown').onclick()");
+assert.equal(run("$('figure').demo.join()"),'hug,3,gif');
+for(const style of ['real','3d','2d','anatomy']){
+ storage.set('morning20-style',style);
+ run=openApp();
+ assert.equal(run('visualStyle'),'2d');
+ for(const key of run('levelKeys')){
+  run("jump(plan.findIndex(s=>s.key==='"+key+"'))");
+  for(let n=1;n<=run("moves['"+key+"'].levels.length");n++){
+   run("chooseLevel('"+key+"',"+n+")");
+   assert.equal(run("$('figure').demo.slice(0,2).join()"),key+','+n);
+   assert.equal(run("$('figure').demo[2]"),'gif');
+  }
+ }
+}
+console.log('Automatic demo selection passed');
